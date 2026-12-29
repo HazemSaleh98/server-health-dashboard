@@ -14,7 +14,8 @@
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column}
+  .wrap{flex:1;display:flex;flex-direction:column}
   .wrap{max-width:1300px;margin:0 auto;padding:22px 22px 48px}
   /* top bar */
   .topbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:20px}
@@ -76,7 +77,7 @@
   .thresh input{width:100%;background:#0d1626;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 9px;font-family:var(--mono);font-size:12.5px;outline:none}
   .thresh input:focus{border-color:var(--accent)}
   .srcnote{margin-top:16px;font-size:12px;color:var(--dim);border-top:1px solid var(--line);padding-top:12px;line-height:1.6}
-  footer{margin-top:26px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#4f6280;font-size:12px}
+  footer{margin-top:auto;padding-top:26px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#4f6280;font-size:12px}
   .hidden{display:none!important}
   .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(16px);background:#16264a;border:1px solid #2c4066;color:var(--text);padding:9px 15px;border-radius:9px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -159,6 +160,20 @@
           <tbody id="checkBody"><tr><td colspan="4" style="color:var(--dim)">no data</td></tr></tbody>
         </table>
       </div>
+
+      <div class="card">
+        <h2>Thresholds <button class="btn sm" id="resetThresh" type="button">Reset</button></h2>
+        <div class="thresh">
+          <div><label for="tCpuW">CPU warn %</label><input type="number" id="tCpuW" min="1" max="99" value="80"></div>
+          <div><label for="tCpuC">CPU critical %</label><input type="number" id="tCpuC" min="1" max="100" value="92"></div>
+          <div><label for="tMemW">Memory warn %</label><input type="number" id="tMemW" min="1" max="99" value="85"></div>
+          <div><label for="tMemC">Memory critical %</label><input type="number" id="tMemC" min="1" max="100" value="95"></div>
+          <div><label for="tDiskW">Disk warn %</label><input type="number" id="tDiskW" min="1" max="99" value="80"></div>
+          <div><label for="tDiskC">Disk critical %</label><input type="number" id="tDiskC" min="1" max="100" value="90"></div>
+        </div>
+        <button class="btn sm" id="reportBtn" type="button" style="margin-top:12px;width:100%;justify-content:center">Download report (.md)</button>
+        <div class="srcnote" id="srcNote">Waiting for a status snapshot.</div>
+      </div>
     </div>
 
     <div>
@@ -174,19 +189,6 @@
         </table>
       </div>
 
-      <div class="card">
-        <h2>Thresholds <button class="btn sm" id="resetThresh" type="button">Reset</button></h2>
-        <div class="thresh">
-          <div><label for="tCpuW">CPU warn %</label><input type="number" id="tCpuW" min="1" max="99" value="80"></div>
-          <div><label for="tCpuC">CPU critical %</label><input type="number" id="tCpuC" min="1" max="100" value="92"></div>
-          <div><label for="tMemW">Memory warn %</label><input type="number" id="tMemW" min="1" max="99" value="85"></div>
-          <div><label for="tMemC">Memory critical %</label><input type="number" id="tMemC" min="1" max="100" value="95"></div>
-          <div><label for="tDiskW">Disk warn %</label><input type="number" id="tDiskW" min="1" max="99" value="80"></div>
-          <div><label for="tDiskC">Disk critical %</label><input type="number" id="tDiskC" min="1" max="100" value="90"></div>
-        </div>
-        <button class="btn sm" id="reportBtn" type="button" style="margin-top:12px;width:100%;justify-content:center">Download report (.md)</button>
-        <div class="srcnote" id="srcNote">Waiting for a status snapshot.</div>
-      </div>
     </div>
   </div>
 
@@ -264,6 +266,7 @@
     var d = state.data;
     if(!d) return;
     var t = state.thresholds;
+    var checks = d.checks || [];
 
     $("hostName").textContent = d.host || "unknown host";
     $("stamp").textContent = d.collected_at ? new Date(d.collected_at).toLocaleString() : "—";
@@ -367,7 +370,6 @@
     $("hostDot").style.background = alerts.some(function(a){ return a.cls === "bad"; }) ? "var(--bad)" : alerts.length ? "var(--warn)" : "var(--ok)";
 
     /* checks */
-    var checks = d.checks || [];
     $("checkCount").textContent = checks.length ? checks.length + " check(s)" : "none";
     $("checkBody").innerHTML = checks.length ? checks.map(function(c){
       var pass = String(c.status).toLowerCase() === "pass";
@@ -385,7 +387,7 @@
   function drawSpark(hist){
     var svg = $("spark");
     if(!hist.length){ svg.innerHTML = "<text x='10' y='46' fill='#5d6f8c' font-size='11' font-family='monospace'>no history samples in this snapshot</text>"; return; }
-    var W = 600, H = 86, pad = 6;
+    var W = 600, H = 86, pad = 10;
     var n = hist.length;
     var vals = [];
     hist.forEach(function(s){ vals.push(Number(s.cpu) || 0, Number(s.mem) || 0); });
@@ -395,15 +397,15 @@
     var hi2 = Math.min(100, Math.ceil(hi + span * 0.15));
     if(hi2 - lo2 < 10){ hi2 = Math.min(100, lo2 + 10); }
     $("legendRange").textContent = (hist[0].t + " → " + hist[hist.length-1].t + "  ·  scale " + lo2 + "–" + hi2 + "%");
-    function x(i){ return pad + (i * (W - pad*2)) / Math.max(1, n - 1); }
+    function x(i){ return 34 + (i * (W - 34 - pad)) / Math.max(1, n - 1); }
     function y(v){ return H - pad - ((Math.max(lo2, Math.min(hi2, v)) - lo2) / (hi2 - lo2)) * (H - pad*2); }
     function path(key){
       return hist.map(function(s, i){ return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(Number(s[key]) || 0).toFixed(1); }).join(" ");
     }
     var ticks = [lo2, Math.round((lo2 + hi2) / 2), hi2];
     var grid = ticks.map(function(v){
-      return "<line x1='" + pad + "' x2='" + (W-pad) + "' y1='" + y(v).toFixed(1) + "' y2='" + y(v).toFixed(1) + "' stroke='#1b2740' stroke-width='1'/>" +
-        "<text x='" + (pad+2) + "' y='" + (y(v)-3).toFixed(1) + "' fill='#3f5273' font-size='9' font-family='monospace'>" + v + "%</text>";
+      return "<line x1='30' x2='" + (W-pad) + "' y1='" + y(v).toFixed(1) + "' y2='" + y(v).toFixed(1) + "' stroke='#1b2740' stroke-width='1'/>" +
+        "<text x='2' y='" + (y(v)+3).toFixed(1) + "' fill='#3f5273' font-size='9' font-family='monospace'>" + v + "%</text>";
     }).join("");
     var cpuPath = path("cpu"), memPath = path("mem");
     var cpuArea = cpuPath + " L" + x(n-1).toFixed(1) + " " + (H-pad) + " L" + x(0).toFixed(1) + " " + (H-pad) + " Z";
