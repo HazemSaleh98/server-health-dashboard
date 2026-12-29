@@ -1,0 +1,174 @@
+{
+  "host": "modal",
+  "os": "Ubuntu 22.04.5 LTS",
+  "kernel": "7.3.4",
+  "collected_at": "2026-12-29T09:09:01+02:00",
+  "collector": "collect-health.py 1.0 (Linux)",
+  "uptime_hours": 0.1,
+  "boot_time": "2026-12-29T09:04:03+02:00",
+  "cpu": {
+    "model": "AMD EPYC 9755 128-Core Processor",
+    "cores": 1,
+    "usage_pct": 0.0
+  },
+  "memory": {
+    "total_gb": 1.9,
+    "used_gb": 0.3,
+    "available_gb": 1.6,
+    "usage_pct": 16.4
+  },
+  "disks": [
+    {
+      "mount": "/",
+      "fs": "ext4",
+      "total_gb": 504.0,
+      "used_gb": 8.2,
+      "free_gb": 495.8,
+      "usage_pct": 1.6
+    }
+  ],
+  "services": [],
+  "checks": [
+    {
+      "name": "HTTP check api.github.com",
+      "target": "https://api.github.com",
+      "status": "pass",
+      "detail": "HTTP 200",
+      "latency_ms": 188
+    },
+    {
+      "name": "HTTP check www.cloudflare.com",
+      "target": "https://www.cloudflare.com",
+      "status": "pass",
+      "detail": "HTTP 200",
+      "latency_ms": 99
+    }
+  ],
+  "load": {
+    "1": 0.06,
+    "5": 0.1,
+    "15": 0.04
+  },
+  "history": [
+    {
+      "t": "09:07:52",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:07:55",
+      "cpu": 0.6,
+      "mem": 16.4
+    },
+    {
+      "t": "09:07:58",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:01",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:04",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:07",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:10",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:13",
+      "cpu": 0.3,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:16",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:19",
+      "cpu": 0.3,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:22",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:25",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:28",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:31",
+      "cpu": 0.3,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:34",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:37",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:40",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:43",
+      "cpu": 0.3,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:46",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:49",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:52",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:55",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:08:58",
+      "cpu": 0.0,
+      "mem": 16.4
+    },
+    {
+      "t": "09:09:01",
+      "cpu": 0.0,
+      "mem": 16.4
+    }
+  ]
+}
