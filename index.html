@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Health Dashboard — CPU, memory, disks, services and alerts from one status file</title>
+<meta name="description" content="A server health dashboard that reads a status snapshot from a PowerShell or Linux collector and turns it into live alerts, disk trends and a report.">
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111a2b; --panel-2:#152034; --line:#1f2c44;
+    --text:#e8eefb; --muted:#8899b5; --dim:#5d6f8c;
+    --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --accent:#5b8cff;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14.5px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1300px;margin:0 auto;padding:22px 22px 48px}
+  /* top bar */
+  .topbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--line);margin-bottom:20px}
+  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(150deg,#2b6cff,#22d3ee);display:flex;align-items:center;justify-content:center}
+  .logo svg{width:20px;height:20px}
+  .brand h1{font-size:16.5px;margin:0;font-weight:650;letter-spacing:-.2px}
+  .brand .sub{font-size:12px;color:var(--muted);margin-top:1px}
+  .hostchip{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 11px;font-family:var(--mono);font-size:12.5px}
+  .hostchip .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px rgba(52,211,153,.7)}
+  .spacer{flex:1}
+  .btn{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:9px;padding:8px 13px;font-size:12.5px;font-family:inherit;cursor:pointer;transition:.12s;display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:#2c4066;background:var(--panel-2)}
+  .btn.sm{padding:6px 10px;font-size:12px}
+  .stamp{font-family:var(--mono);font-size:12px;color:var(--muted);text-align:right;line-height:1.45}
+  .stamp b{color:var(--text);font-weight:600}
+  /* grid */
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:14px}
+  @media (max-width:1000px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .card{background:linear-gradient(180deg,var(--panel),#0e1728);border:1px solid var(--line);border-radius:13px;padding:16px}
+  .kpi .label{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+  .kpi .value{font-family:var(--mono);font-size:30px;font-weight:600;letter-spacing:-1px;margin:8px 0 2px;line-height:1.1}
+  .kpi .value small{font-size:14px;color:var(--muted);font-weight:500;letter-spacing:0}
+  .kpi .foot{font-size:12px;color:var(--dim);font-family:var(--mono)}
+  .bar{height:6px;border-radius:4px;background:#1b2740;overflow:hidden;margin-top:10px}
+  .bar > i{display:block;height:100%;border-radius:4px;background:var(--ok);transition:width .4s}
+  .bar.warn > i{background:var(--warn)}
+  .bar.bad > i{background:var(--bad)}
+  .cols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px;align-items:start}
+  @media (max-width:1000px){.cols{grid-template-columns:1fr}}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:0 0 14px;font-weight:650;display:flex;justify-content:space-between;align-items:center}
+  .card h2 span.tag{font-family:var(--mono);font-size:10.5px;letter-spacing:0;text-transform:none;color:var(--dim)}
+  .spark{width:100%;height:86px;display:block}
+  .legend{display:flex;gap:16px;font-size:11.5px;color:var(--muted);margin-top:6px;font-family:var(--mono)}
+  .legend i{display:inline-block;width:9px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:9px;border-bottom:1px solid rgba(31,44,68,.6);white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:rgba(91,140,255,.05)}
+  .mono{font-family:var(--mono);font-size:12.5px}
+  .mini{height:5px;width:88px;border-radius:3px;background:#1b2740;display:inline-block;vertical-align:middle;overflow:hidden;margin-right:8px}
+  .mini > i{display:block;height:100%;background:var(--ok)}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:2px 8px;border-radius:20px;border:1px solid;font-family:var(--mono)}
+  .pill.ok{color:var(--ok);border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.09)}
+  .pill.warn{color:var(--warn);border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.09)}
+  .pill.bad{color:var(--bad);border-color:rgba(248,113,113,.35);background:rgba(248,113,113,.09)}
+  .pill.neutral{color:var(--muted);border-color:var(--line);background:#131d30}
+  .alerts{display:flex;flex-direction:column;gap:9px}
+  .alert{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#101a2b;font-size:13px}
+  .alert.bad{border-color:rgba(248,113,113,.35);background:rgba(248,113,113,.07)}
+  .alert.warn{border-color:rgba(251,191,36,.32);background:rgba(251,191,36,.06)}
+  .alert .ic{font-family:var(--mono);font-size:11px;font-weight:700;padding-top:1px}
+  .alert.bad .ic{color:var(--bad)} .alert.warn .ic{color:var(--warn)} .alert.ok .ic{color:var(--ok)}
+  .alert .txt b{display:block;font-weight:600;margin-bottom:1px}
+  .alert .txt span{color:var(--muted);font-size:12.5px}
+  .okstate{border:1px solid rgba(52,211,153,.3);background:rgba(52,211,153,.07);border-radius:10px;padding:12px;font-size:13px;color:#b9f0d6}
+  .thresh{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .thresh label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+  .thresh input{width:100%;background:#0d1626;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 9px;font-family:var(--mono);font-size:12.5px;outline:none}
+  .thresh input:focus{border-color:var(--accent)}
+  .srcnote{margin-top:16px;font-size:12px;color:var(--dim);border-top:1px solid var(--line);padding-top:12px;line-height:1.6}
+  footer{margin-top:26px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#4f6280;font-size:12px}
+  .hidden{display:none!important}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(16px);background:#16264a;border:1px solid #2c4066;color:var(--text);padding:9px 15px;border-radius:9px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#06101f" stroke-width="2.2" stroke-linecap="round"><path d="M3 14h4l2-5 3 9 2-6h5"/></svg></div>
+    <div class="brand">
+      <h1>Server Health Dashboard</h1>
+      <div class="sub">CPU, memory, disks, services and alerts from one status snapshot</div>
+    </div>
+    <div class="hostchip"><span class="dot" id="hostDot"></span><span id="hostName">loading…</span></div>
+    <div class="spacer"></div>
+    <div class="stamp">Last collection<br><b id="stamp">—</b></div>
+    <button class="btn" id="reloadBtn" type="button">Reload status.json</button>
+    <label class="btn" for="fileInput" style="cursor:pointer">Load a status file<input type="file" id="fileInput" accept="application/json,.json" class="hidden"></label>
+  </div>
+
+  <div class="kpis">
+    <div class="card kpi">
+      <div class="label">CPU <span id="cpuTag" class="mono" style="font-size:11px;color:var(--dim)">—</span></div>
+      <div class="value" id="cpuVal">—</div>
+      <div class="foot" id="cpuFoot">—</div>
+      <div class="bar" id="cpuBar"><i style="width:0%"></i></div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Memory <span class="mono" style="font-size:11px;color:var(--dim)" id="memTotal">—</span></div>
+      <div class="value" id="memVal">—</div>
+      <div class="foot" id="memFoot">—</div>
+      <div class="bar" id="memBar"><i style="width:0%"></i></div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Worst disk <span class="mono" style="font-size:11px;color:var(--dim)" id="diskTag">—</span></div>
+      <div class="value" id="diskVal">—</div>
+      <div class="foot" id="diskFoot">—</div>
+      <div class="bar" id="diskBar"><i style="width:0%"></i></div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Uptime <span class="mono" style="font-size:11px;color:var(--dim)" id="upTag">—</span></div>
+      <div class="value" id="upVal">—</div>
+      <div class="foot" id="upFoot">—</div>
+      <div class="bar"><i style="width:100%;background:var(--accent)"></i></div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2>Load over the collection window <span class="tag" id="sparkTag">—</span></h2>
+        <svg class="spark" id="spark" viewBox="0 0 600 86" preserveAspectRatio="none"></svg>
+        <div class="legend">
+          <span><i style="background:#5b8cff"></i>CPU %</span>
+          <span><i style="background:#22d3ee"></i>Memory %</span>
+          <span id="legendRange" style="margin-left:auto"></span>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <h2>Disks <span class="tag" id="diskCount">—</span></h2>
+        <table>
+          <thead><tr><th>Volume</th><th>Filesystem</th><th>Used</th><th>Free</th><th>Usage</th></tr></thead>
+          <tbody id="diskBody"><tr><td colspan="5" style="color:var(--dim)">no data</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="card" id="svcCard" style="margin-bottom:14px">
+        <h2>Services <span class="tag" id="svcCount">—</span></h2>
+        <table>
+          <thead><tr><th>Service</th><th>Status</th><th>Startup</th><th>Detail</th></tr></thead>
+          <tbody id="svcBody"><tr><td colspan="4" style="color:var(--dim)">no data</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="card" id="checkCard">
+        <h2>Checks <span class="tag" id="checkCount">—</span></h2>
+        <table>
+          <thead><tr><th>Check</th><th>Target</th><th>Result</th><th>Latency</th></tr></thead>
+          <tbody id="checkBody"><tr><td colspan="4" style="color:var(--dim)">no data</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2>Alerts <span class="tag" id="alertCount">—</span></h2>
+        <div class="alerts" id="alerts"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <h2>System</h2>
+        <table>
+          <tbody id="sysBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Thresholds <button class="btn sm" id="resetThresh" type="button">Reset</button></h2>
+        <div class="thresh">
+          <div><label for="tCpuW">CPU warn %</label><input type="number" id="tCpuW" min="1" max="99" value="80"></div>
+          <div><label for="tCpuC">CPU critical %</label><input type="number" id="tCpuC" min="1" max="100" value="92"></div>
+          <div><label for="tMemW">Memory warn %</label><input type="number" id="tMemW" min="1" max="99" value="85"></div>
+          <div><label for="tMemC">Memory critical %</label><input type="number" id="tMemC" min="1" max="100" value="95"></div>
+          <div><label for="tDiskW">Disk warn %</label><input type="number" id="tDiskW" min="1" max="99" value="80"></div>
+          <div><label for="tDiskC">Disk critical %</label><input type="number" id="tDiskC" min="1" max="100" value="90"></div>
+        </div>
+        <button class="btn sm" id="reportBtn" type="button" style="margin-top:12px;width:100%;justify-content:center">Download report (.md)</button>
+        <div class="srcnote" id="srcNote">Waiting for a status snapshot.</div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div>Reads a status.json produced by Get-ServerHealth.ps1 (Windows) or collect-health.py (Linux)</div>
+    <div>© Hazem Saleh</div>
+  </footer>
+</div>
+<div class="toast" id="toast">Done</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var DEFAULT_THRESHOLDS = {cpuW:80, cpuC:92, memW:85, memC:95, diskW:80, diskC:90};
+  var state = { data:null, thresholds:Object.assign({}, DEFAULT_THRESHOLDS) };
+
+  var $ = function(id){ return document.getElementById(id); };
+  var toast = $("toast"), tt;
+  function say(m){ toast.textContent = m; toast.classList.add("show"); clearTimeout(tt); tt = setTimeout(function(){ toast.classList.remove("show"); }, 1600); }
+
+  /* ---------- thresholds ---------- */
+  try{
+    var saved = JSON.parse(localStorage.getItem("shd-thresholds") || "null");
+    if(saved) state.thresholds = Object.assign({}, DEFAULT_THRESHOLDS, saved);
+  }catch(e){}
+  function applyThresholdInputs(){
+    $("tCpuW").value = state.thresholds.cpuW; $("tCpuC").value = state.thresholds.cpuC;
+    $("tMemW").value = state.thresholds.memW; $("tMemC").value = state.thresholds.memC;
+    $("tDiskW").value = state.thresholds.diskW; $("tDiskC").value = state.thresholds.diskC;
+  }
+  function readThresholdInputs(){
+    var t = {
+      cpuW:+$("tCpuW").value, cpuC:+$("tCpuC").value,
+      memW:+$("tMemW").value, memC:+$("tMemC").value,
+      diskW:+$("tDiskW").value, diskC:+$("tDiskC").value
+    };
+    Object.keys(t).forEach(function(k){ if(isNaN(t[k])) t[k] = DEFAULT_THRESHOLDS[k]; });
+    state.thresholds = t;
+    try{ localStorage.setItem("shd-thresholds", JSON.stringify(t)); }catch(e){}
+    render();
+  }
+  ["tCpuW","tCpuC","tMemW","tMemC","tDiskW","tDiskC"].forEach(function(id){
+    $(id).addEventListener("change", readThresholdInputs);
+  });
+  $("resetThresh").addEventListener("click", function(){
+    state.thresholds = Object.assign({}, DEFAULT_THRESHOLDS);
+    try{ localStorage.removeItem("shd-thresholds"); }catch(e){}
+    applyThresholdInputs(); render(); say("Thresholds reset");
+  });
+  applyThresholdInputs();
+
+  /* ---------- helpers ---------- */
+  function level(value, warn, crit){
+    if(value >= crit) return "bad";
+    if(value >= warn) return "warn";
+    return "ok";
+  }
+  function pct(n){ return (n === null || n === undefined || isNaN(n)) ? "—" : (Math.round(n * 10) / 10) + "%"; }
+  function num(n, digits){ return (n === null || n === undefined || isNaN(n)) ? "—" : Number(n).toFixed(digits === undefined ? 1 : digits); }
+  function setBar(id, value, cls){
+    var bar = $(id);
+    bar.className = "bar" + (cls === "ok" ? "" : " " + cls);
+    bar.firstElementChild.style.width = Math.max(0, Math.min(100, value || 0)) + "%";
+  }
+  function esc(s){ return String(s === undefined || s === null ? "" : s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function humanHours(h){
+    if(h === null || h === undefined || isNaN(h)) return "—";
+    var d = Math.floor(h / 24), rest = Math.round(h % 24);
+    return d > 0 ? (d + "d " + rest + "h") : (Math.round(h) + "h");
+  }
+
+  /* ---------- rendering ---------- */
+  function render(){
+    var d = state.data;
+    if(!d) return;
+    var t = state.thresholds;
+
+    $("hostName").textContent = d.host || "unknown host";
+    $("stamp").textContent = d.collected_at ? new Date(d.collected_at).toLocaleString() : "—";
+
+    /* CPU */
+    var cpu = d.cpu || {};
+    var cpuPct = cpu.usage_pct;
+    var cpuCls = level(cpuPct, t.cpuW, t.cpuC);
+    $("cpuVal").innerHTML = (cpuPct === undefined ? "—" : num(cpuPct, 0)) + "<small>%</small>";
+    $("cpuTag").textContent = cpu.cores ? cpu.cores + " cores" : "";
+    $("cpuFoot").textContent = cpu.model ? cpu.model : "load " + (d.load ? d.load["1"] + " / " + d.load["5"] + " / " + d.load["15"] : "—");
+    setBar("cpuBar", cpuPct, cpuCls);
+
+    /* memory */
+    var mem = d.memory || {};
+    var memCls = level(mem.usage_pct, t.memW, t.memC);
+    $("memVal").innerHTML = (mem.usage_pct === undefined ? "—" : num(mem.usage_pct, 0)) + "<small>%</small>";
+    $("memTotal").textContent = mem.total_gb ? num(mem.total_gb, 1) + " GB total" : "";
+    $("memFoot").textContent = (mem.used_gb !== undefined ? num(mem.used_gb, 1) + " GB used · " + num(mem.available_gb, 1) + " GB free" : "—");
+    setBar("memBar", mem.usage_pct, memCls);
+
+    /* disks */
+    var disks = d.disks || [];
+    var worst = disks.slice().sort(function(a,b){ return b.usage_pct - a.usage_pct; })[0];
+    var diskCls = worst ? level(worst.usage_pct, t.diskW, t.diskC) : "ok";
+    $("diskVal").innerHTML = worst ? num(worst.usage_pct, 0) + "<small>%</small>" : "—";
+    $("diskTag").textContent = worst ? worst.mount : "";
+    $("diskFoot").textContent = worst ? num(worst.free_gb, 1) + " GB free on " + worst.mount : "—";
+    setBar("diskBar", worst ? worst.usage_pct : 0, diskCls);
+    $("diskCount").textContent = disks.length + " volume(s)";
+    $("diskBody").innerHTML = disks.length ? disks.map(function(dk){
+      var c = level(dk.usage_pct, t.diskW, t.diskC);
+      return "<tr><td class='mono'>" + esc(dk.mount) + "</td><td class='mono' style='color:var(--muted)'>" + esc(dk.fs || "") + "</td>" +
+        "<td class='mono'>" + num(dk.used_gb, 1) + " GB</td><td class='mono'>" + num(dk.free_gb, 1) + " GB</td>" +
+        "<td><span class='mini'><i style='width:" + Math.min(100, dk.usage_pct) + "%;background:var(--" + c + ")'></i></span>" +
+        "<span class='mono'>" + num(dk.usage_pct, 0) + "%</span></td></tr>";
+    }).join("") : "<tr><td colspan='5' style='color:var(--dim)'>no data</td></tr>";
+
+    /* uptime */
+    $("upVal").innerHTML = (d.uptime_hours === undefined || d.uptime_hours === null ? "—" :
+      Math.floor(d.uptime_hours / 24) + "<small>d " + Math.round(d.uptime_hours % 24) + "h</small>");
+    $("upTag").textContent = d.uptime_hours ? num(d.uptime_hours, 0) + " h" : "";
+    $("upFoot").textContent = d.boot_time ? "booted " + new Date(d.boot_time).toLocaleDateString() : "—";
+
+    /* services */
+    var svcs = d.services || [];
+    var down = svcs.filter(function(s){ return String(s.status).toLowerCase() !== "running" && String(s.status).toLowerCase() !== "active"; });
+    $("svcCard").classList.toggle("hidden", !svcs.length);
+    $("svcCount").textContent = svcs.length + " service(s)";
+    $("svcBody").innerHTML = svcs.length ? svcs.map(function(s){
+      var running = String(s.status).toLowerCase() === "running" || String(s.status).toLowerCase() === "active";
+      return "<tr><td class='mono'>" + esc(s.name) + "</td><td><span class='pill " + (running ? "ok" : "bad") + "'>" + esc(s.status) + "</span></td>" +
+        "<td class='mono' style='color:var(--muted)'>" + esc(s.startup || s.enabled || "—") + "</td><td style='color:var(--muted);font-size:12.5px'>" + esc(s.detail || "") + "</td></tr>";
+    }).join("") : "<tr><td colspan='4' style='color:var(--dim)'>no data</td></tr>";
+
+    /* system */
+    var sysRows = [
+      ["Host", d.host],
+      ["Operating system", d.os],
+      ["Kernel / build", d.kernel],
+      ["Uptime", humanHours(d.uptime_hours) + (d.uptime_hours ? " (" + num(d.uptime_hours, 1) + " h)" : "")],
+      ["Load average", d.load ? d.load["1"] + " / " + d.load["5"] + " / " + d.load["15"] : "—"],
+      ["Last boot", d.boot_time ? new Date(d.boot_time).toLocaleString() : "—"],
+      ["Collected", d.collected_at ? new Date(d.collected_at).toLocaleString() : "—"],
+      ["Collector", d.collector || "—"]
+    ];
+    $("sysBody").innerHTML = sysRows.map(function(r){
+      return "<tr><td style='color:var(--muted);width:44%;font-size:12.5px'>" + esc(r[0]) + "</td><td class='mono' style='white-space:normal'>" + esc(r[1] || "—") + "</td></tr>";
+    }).join("");
+
+    /* alerts */
+    var alerts = [];
+    if(cpuPct !== undefined && cpuPct >= t.cpuC) alerts.push({cls:"bad", title:"CPU above critical threshold", text: num(cpuPct,1) + "% used, critical at " + t.cpuC + "%"});
+    else if(cpuPct !== undefined && cpuPct >= t.cpuW) alerts.push({cls:"warn", title:"CPU above warning threshold", text: num(cpuPct,1) + "% used, warning at " + t.cpuW + "%"});
+    if(mem.usage_pct !== undefined && mem.usage_pct >= t.memC) alerts.push({cls:"bad", title:"Memory above critical threshold", text: num(mem.usage_pct,1) + "% used, critical at " + t.memC + "%"});
+    else if(mem.usage_pct !== undefined && mem.usage_pct >= t.memW) alerts.push({cls:"warn", title:"Memory above warning threshold", text: num(mem.usage_pct,1) + "% used, warning at " + t.memW + "%"});
+    disks.forEach(function(dk){
+      var c = level(dk.usage_pct, t.diskW, t.diskC);
+      if(c === "bad") alerts.push({cls:"bad", title:"Disk " + dk.mount + " nearly full", text: num(dk.free_gb,1) + " GB free (" + num(dk.usage_pct,0) + "% used)"});
+      else if(c === "warn") alerts.push({cls:"warn", title:"Disk " + dk.mount + " above warning threshold", text: num(dk.free_gb,1) + " GB free (" + num(dk.usage_pct,0) + "% used)"});
+    });
+    down.forEach(function(s){ alerts.push({cls:"bad", title:"Service not running: " + s.name, text: (s.detail || s.status) + (s.startup ? " · startup " + s.startup : "")}); });
+    if(d.backup && d.backup.last_run){
+      var hrs = (Date.now() - new Date(d.backup.last_run).getTime()) / 3600000;
+      if(String(d.backup.status).toLowerCase() !== "success") alerts.push({cls:"bad", title:"Last backup did not succeed", text: d.backup.status + " · " + new Date(d.backup.last_run).toLocaleString()});
+      else if(hrs > (d.backup.expected_hours || 26)) alerts.push({cls:"warn", title:"Backup looks stale", text: "Last success " + num(hrs,0) + " hours ago"});
+    }
+    checks.forEach(function(c){
+      if(String(c.status).toLowerCase() !== "pass") alerts.push({cls:"bad", title:"Check failing: " + c.name, text: (c.detail || "no response") + (c.latency_ms !== undefined ? " · " + c.latency_ms + " ms" : "")});
+    });
+    if(d.collected_at){
+      var ageH = (Date.now() - new Date(d.collected_at).getTime()) / 3600000;
+      if(ageH > 24) alerts.push({cls:"warn", title:"Snapshot is " + Math.round(ageH) + " hours old", text:"Re-run the collector or reload a newer status file"});
+    }
+    alerts.sort(function(a,b){ return (a.cls === "bad" ? 0 : 1) - (b.cls === "bad" ? 0 : 1); });
+    $("alertCount").textContent = alerts.length ? alerts.length + " open" : "none";
+    $("alerts").innerHTML = alerts.length ? alerts.map(function(a){
+      return "<div class='alert " + a.cls + "'><div class='ic'>" + (a.cls === "bad" ? "!!" : "!") + "</div><div class='txt'><b>" + esc(a.title) + "</b><span>" + esc(a.text) + "</span></div></div>";
+    }).join("") : "<div class='okstate'>No thresholds crossed in this snapshot: CPU, memory, disks and tracked services are all inside the configured limits.</div>";
+
+    $("hostDot").style.background = alerts.some(function(a){ return a.cls === "bad"; }) ? "var(--bad)" : alerts.length ? "var(--warn)" : "var(--ok)";
+
+    /* checks */
+    var checks = d.checks || [];
+    $("checkCount").textContent = checks.length ? checks.length + " check(s)" : "none";
+    $("checkBody").innerHTML = checks.length ? checks.map(function(c){
+      var pass = String(c.status).toLowerCase() === "pass";
+      return "<tr><td style='font-size:12.5px'>" + esc(c.name) + "</td><td class='mono' style='color:var(--muted);font-size:12px'>" + esc(c.target || "") + "</td>" +
+        "<td><span class='pill " + (pass ? "ok" : "bad") + "'>" + (pass ? "pass" : "fail") + "</span></td>" +
+        "<td class='mono'>" + (c.latency_ms === undefined ? "—" : c.latency_ms + " ms") + "</td></tr>";
+    }).join("") : "<tr><td colspan='4' style='color:var(--dim)'>no checks in this snapshot</td></tr>";
+
+    /* sparkline */
+    var hist = d.history || [];
+    $("sparkTag").textContent = hist.length ? hist.length + " samples" : "no history";
+        drawSpark(hist);
+  }
+
+  function drawSpark(hist){
+    var svg = $("spark");
+    if(!hist.length){ svg.innerHTML = "<text x='10' y='46' fill='#5d6f8c' font-size='11' font-family='monospace'>no history samples in this snapshot</text>"; return; }
+    var W = 600, H = 86, pad = 6;
+    var n = hist.length;
+    var vals = [];
+    hist.forEach(function(s){ vals.push(Number(s.cpu) || 0, Number(s.mem) || 0); });
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var span = Math.max(10, hi - lo);
+    var lo2 = Math.max(0, Math.floor(lo - span * 0.15));
+    var hi2 = Math.min(100, Math.ceil(hi + span * 0.15));
+    if(hi2 - lo2 < 10){ hi2 = Math.min(100, lo2 + 10); }
+    $("legendRange").textContent = (hist[0].t + " → " + hist[hist.length-1].t + "  ·  scale " + lo2 + "–" + hi2 + "%");
+    function x(i){ return pad + (i * (W - pad*2)) / Math.max(1, n - 1); }
+    function y(v){ return H - pad - ((Math.max(lo2, Math.min(hi2, v)) - lo2) / (hi2 - lo2)) * (H - pad*2); }
+    function path(key){
+      return hist.map(function(s, i){ return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(Number(s[key]) || 0).toFixed(1); }).join(" ");
+    }
+    var ticks = [lo2, Math.round((lo2 + hi2) / 2), hi2];
+    var grid = ticks.map(function(v){
+      return "<line x1='" + pad + "' x2='" + (W-pad) + "' y1='" + y(v).toFixed(1) + "' y2='" + y(v).toFixed(1) + "' stroke='#1b2740' stroke-width='1'/>" +
+        "<text x='" + (pad+2) + "' y='" + (y(v)-3).toFixed(1) + "' fill='#3f5273' font-size='9' font-family='monospace'>" + v + "%</text>";
+    }).join("");
+    var cpuPath = path("cpu"), memPath = path("mem");
+    var cpuArea = cpuPath + " L" + x(n-1).toFixed(1) + " " + (H-pad) + " L" + x(0).toFixed(1) + " " + (H-pad) + " Z";
+    svg.innerHTML = grid +
+      "<defs><linearGradient id='g1' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='#5b8cff' stop-opacity='.28'/><stop offset='100%' stop-color='#5b8cff' stop-opacity='0'/></linearGradient></defs>" +
+      "<path d='" + cpuArea + "' fill='url(#g1)'/>" +
+      "<path d='" + cpuPath + "' fill='none' stroke='#5b8cff' stroke-width='1.8' stroke-linejoin='round'/>" +
+      "<path d='" + memPath + "' fill='none' stroke='#22d3ee' stroke-width='1.5' stroke-dasharray='4 3'/>";
+  }
+
+  /* ---------- report ---------- */
+  $("reportBtn").addEventListener("click", function(){
+    var d = state.data;
+    if(!d) return say("No data loaded");
+    var t = state.thresholds;
+    var lines = [];
+    lines.push("# Server health report — " + (d.host || "unknown host"));
+    lines.push("");
+    lines.push("- Collected: " + (d.collected_at || "—"));
+    lines.push("- OS: " + (d.os || "—"));
+    lines.push("- Uptime: " + humanHours(d.uptime_hours));
+    lines.push("- Collector: " + (d.collector || "—"));
+    lines.push("");
+    lines.push("## Metrics");
+    lines.push("");
+    lines.push("| Metric | Value | Warn | Critical | State |");
+    lines.push("|---|---|---|---|---|");
+    var cpu = d.cpu || {}, mem = d.memory || {};
+    lines.push("| CPU | " + pct(cpu.usage_pct) + " | " + t.cpuW + "% | " + t.cpuC + "% | " + level(cpu.usage_pct, t.cpuW, t.cpuC) + " |");
+    lines.push("| Memory | " + pct(mem.usage_pct) + " | " + t.memW + "% | " + t.memC + "% | " + level(mem.usage_pct, t.memW, t.memC) + " |");
+    (d.disks || []).forEach(function(dk){
+      lines.push("| Disk " + dk.mount + " | " + pct(dk.usage_pct) + " (" + num(dk.free_gb,1) + " GB free) | " + t.diskW + "% | " + t.diskC + "% | " + level(dk.usage_pct, t.diskW, t.diskC) + " |");
+    });
+    lines.push("");
+    lines.push("## Checks");
+    lines.push("");
+    (d.checks || []).forEach(function(c){ lines.push("- " + c.name + " (" + (c.target || "") + "): " + c.status + (c.detail ? " · " + c.detail : "") + (c.latency_ms !== undefined ? " · " + c.latency_ms + " ms" : "")); });
+    lines.push("");
+    lines.push("## Services");
+    lines.push("");
+    (d.services || []).forEach(function(s){ lines.push("- " + s.name + ": " + s.status + (s.detail ? " (" + s.detail + ")" : "")); });
+    lines.push("");
+    lines.push("Generated by the Server Health Dashboard.");
+    var blob = new Blob([lines.join("\n")], {type:"text/markdown;charset=utf-8"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "health-report-" + (d.host || "host") + ".md";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+    say("Report downloaded");
+  });
+
+  /* ---------- loading ---------- */
+  function load(data, sourceLabel){
+    state.data = data;
+    $("srcNote").innerHTML = "Snapshot source: " + esc(sourceLabel) + ". " +
+      "Get-ServerHealth.ps1 writes this file on a Windows server; collect-health.py writes the same schema on Linux.";
+    render();
+  }
+
+  function fetchStatus(){
+    fetch("status.json?t=" + Date.now(), {cache:"no-store"})
+      .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function(j){ load(j, "status.json in this folder"); })
+      .catch(function(e){
+        $("srcNote").textContent = "Could not load status.json (" + e.message + "). Use “Load a status file” to open a snapshot.";
+      });
+  }
+  $("reloadBtn").addEventListener("click", function(){ fetchStatus(); say("Reloading status.json"); });
+  $("fileInput").addEventListener("change", function(ev){
+    var f = ev.target.files && ev.target.files[0];
+    if(!f) return;
+    var fr = new FileReader();
+    fr.onload = function(){
+      try{
+        var j = JSON.parse(fr.result);
+        load(j, f.name + " (loaded from this computer)");
+        say("Loaded " + f.name);
+      }catch(e){ say("That file is not valid JSON"); }
+    };
+    fr.readAsText(f);
+  });
+
+  fetchStatus();
+})();
+</script>
+</body>
+</html>
